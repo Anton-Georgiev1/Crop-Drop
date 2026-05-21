@@ -83,7 +83,6 @@ class ScreenshotOverlay(QWidget):
         # Text moving logic
         self.dragged_text: TextAction | None = None
         self.drag_offset: QPoint = QPoint()
-        self.moving_text: TextAction | None = None # For dedicated MOVE mode
 
         # Inline text editor
         self.text_editor = QLineEdit(self)
@@ -163,7 +162,6 @@ class ScreenshotOverlay(QWidget):
         """Sets the current tool mode and unchecks other buttons."""
         self._commit_text() # Commit any pending text before switching
         self.current_mode = mode
-        self.moving_text = None
         self.btn_select.setChecked(mode == ToolMode.SELECTION)
         self.btn_pen.setChecked(mode == ToolMode.PEN)
         self.btn_rect.setChecked(mode == ToolMode.RECTANGLE)
@@ -243,11 +241,6 @@ class ScreenshotOverlay(QWidget):
         for action in self.drawing_actions:
             action.draw(painter)
 
-        # Highlight text being moved in MOVE mode
-        if self.current_mode == ToolMode.MOVE and self.moving_text:
-            painter.setPen(QPen(Qt.GlobalColor.white, 1, Qt.PenStyle.DashLine))
-            painter.drawRect(self.moving_text._bounding_rect.adjusted(-2, -2, 2, 2))
-
         # Draw current action
         if self.current_action:
             self.current_action.draw(painter)
@@ -266,28 +259,21 @@ class ScreenshotOverlay(QWidget):
 
         self._commit_text()
         
-        # New MOVE mode logic: Click to select, Click to place
+        # Dedicated MOVE mode: allow dragging any text ANYWHERE on screen
         if self.current_mode == ToolMode.MOVE:
-            if self.moving_text:
-                # Place the text at the click location (accounting for original offset)
-                self.moving_text.point = event.pos() + self.drag_offset
-                self.moving_text = None
-                self.update()
-                return
-            else:
-                # Try to select text to move
-                for action in reversed(self.drawing_actions):
-                    if isinstance(action, TextAction) and action.contains(event.pos()):
-                        self.moving_text = action
-                        self.drag_offset = action.point - event.pos()
-                        # Move to end of list so it draws on top
-                        self.drawing_actions.remove(action)
-                        self.drawing_actions.append(action)
-                        self.update()
-                        return
+            for action in reversed(self.drawing_actions):
+                if isinstance(action, TextAction) and action.contains(event.pos()):
+                    self.dragged_text = action
+                    self.drag_offset = action.point - event.pos()
+                    # Move to end of list so it draws on top
+                    self.drawing_actions.remove(action)
+                    self.drawing_actions.append(action)
+                    self.update()
+                    return
+            return # Don't do anything else in MOVE mode if we didn't hit text
 
         if self.current_mode == ToolMode.SELECTION:
-            # First, check if we're clicking an existing text to move it (Drag mode)
+            # Check if we're clicking an existing text to move it (Drag mode)
             for action in reversed(self.drawing_actions):
                 if isinstance(action, TextAction) and action.contains(event.pos()):
                     self.dragged_text = action
@@ -302,16 +288,15 @@ class ScreenshotOverlay(QWidget):
             self.selection_rect.setBottomRight(event.pos())
             self.toolbar.hide()
         elif not self.selection_rect.isNull() and self.selection_rect.normalized().contains(event.pos()):
-            # Hit test for text in ANY mode within the selection (except MOVE which handled above)
-            if self.current_mode != ToolMode.MOVE:
-                for action in reversed(self.drawing_actions):
-                    if isinstance(action, TextAction) and action.contains(event.pos()):
-                        self.dragged_text = action
-                        self.drag_offset = action.point - event.pos()
-                        self.drawing_actions.remove(action)
-                        self.drawing_actions.append(action)
-                        self.update()
-                        return
+            # Hit test for text in ANY mode within the selection
+            for action in reversed(self.drawing_actions):
+                if isinstance(action, TextAction) and action.contains(event.pos()):
+                    self.dragged_text = action
+                    self.drag_offset = action.point - event.pos()
+                    self.drawing_actions.remove(action)
+                    self.drawing_actions.append(action)
+                    self.update()
+                    return
 
             self.is_drawing = True
             self.dragged_text = None
@@ -338,10 +323,6 @@ class ScreenshotOverlay(QWidget):
             self.update()
         elif self.dragged_text:
             self.dragged_text.point = event.pos() + self.drag_offset
-            self.update()
-        elif self.current_mode == ToolMode.MOVE and self.moving_text:
-            # Ghosting effect: show where it would be placed
-            # We don't update the actual point yet to keep it "placeable" on click
             self.update()
         elif self.is_drawing and self.current_action:
             if isinstance(self.current_action, (PenStroke, MarkerStroke)):
