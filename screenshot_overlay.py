@@ -1,6 +1,6 @@
 import datetime
 from pathlib import Path
-from typing import cast
+from typing import cast, Any
 
 from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal
 from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage
