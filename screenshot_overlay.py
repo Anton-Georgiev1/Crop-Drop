@@ -88,6 +88,10 @@ class ScreenshotOverlay(QWidget):
         self.btn_marker = self._create_tool_button("Marker", ToolMode.MARKER, layout)
         self.btn_text = self._create_tool_button("Text", ToolMode.TEXT, layout)
 
+        copy_btn = QPushButton("Copy")
+        copy_btn.clicked.connect(self._copy_screenshot)
+        layout.addWidget(copy_btn)
+
         save_btn = QPushButton("Save")
         save_btn.clicked.connect(self._save_screenshot)
         layout.addWidget(save_btn)
@@ -135,9 +139,6 @@ class ScreenshotOverlay(QWidget):
             
             # Reset clipping to draw the border
             painter.setClipping(False)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(Qt.GlobalColor.white, 2, Qt.PenStyle.DashLine))
-            painter.drawRect(normalized_rect)
 
         elif normalized_rect.isNull():
             # No selection yet, dim the whole screen
@@ -149,6 +150,12 @@ class ScreenshotOverlay(QWidget):
             painter.setClipRegion(dark_region)
             painter.fillRect(self.rect(), self.overlay_color)
             painter.setClipping(False)
+
+        # Always draw the selection border if there is a selection
+        if not normalized_rect.isNull():
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(Qt.GlobalColor.white, 2, Qt.PenStyle.DashLine))
+            painter.drawRect(normalized_rect)
 
         # Clip drawing to selection area if it exists
         if not normalized_rect.isNull():
@@ -254,15 +261,17 @@ class ScreenshotOverlay(QWidget):
             if self.drawing_actions:
                 self.drawing_actions.pop()
                 self.update()
+        elif event.key() == Qt.Key.Key_C and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+            self._copy_screenshot()
+        elif event.key() == Qt.Key.Key_S and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+            self._save_screenshot()
 
-    def _save_screenshot(self) -> None:
+    def _get_cropped_pixmap(self) -> QPixmap | None:
+        """Helper to get the final cropped image with annotations."""
         normalized_rect = self.selection_rect.normalized()
         if normalized_rect.isNull():
-            return
+            return None
 
-        self.toolbar.hide()
-        
-        # We need to grab only the selected region
         result_pixmap = QPixmap(self.original_pixmap.size())
         painter = QPainter(result_pixmap)
         painter.drawPixmap(0, 0, self.original_pixmap)
@@ -273,8 +282,21 @@ class ScreenshotOverlay(QWidget):
             
         painter.end()
 
-        # Crop to selection
-        cropped = result_pixmap.copy(normalized_rect)
+        return result_pixmap.copy(normalized_rect)
+
+    def _copy_screenshot(self) -> None:
+        cropped = self._get_cropped_pixmap()
+        if cropped:
+            self.toolbar.hide()
+            QApplication.clipboard().setPixmap(cropped) # type: ignore
+            self._close_overlay()
+
+    def _save_screenshot(self) -> None:
+        cropped = self._get_cropped_pixmap()
+        if not cropped:
+            return
+
+        self.toolbar.hide()
 
         settings = get_settings()
         default_dir = Path(settings.default_save_dir)
