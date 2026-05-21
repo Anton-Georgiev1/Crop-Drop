@@ -83,6 +83,8 @@ class ScreenshotOverlay(QWidget):
         # Text moving logic
         self.dragged_text: TextAction | None = None
         self.drag_offset: QPoint = QPoint()
+        self.moving_text: TextAction | None = None
+        self.move_select_rect: QRect = QRect()
 
         # Inline text editor
         self.text_editor = QLineEdit(self)
@@ -162,6 +164,8 @@ class ScreenshotOverlay(QWidget):
         """Sets the current tool mode and unchecks other buttons."""
         self._commit_text() # Commit any pending text before switching
         self.current_mode = mode
+        self.moving_text = None
+        self.move_select_rect = QRect()
         self.btn_select.setChecked(mode == ToolMode.SELECTION)
         self.btn_pen.setChecked(mode == ToolMode.PEN)
         self.btn_rect.setChecked(mode == ToolMode.RECTANGLE)
@@ -241,6 +245,25 @@ class ScreenshotOverlay(QWidget):
         for action in self.drawing_actions:
             action.draw(painter)
 
+        # Draw Move mode helpers
+        if self.current_mode == ToolMode.MOVE:
+            # 1. Draw the box being dragged to select text
+            if not self.move_select_rect.isNull():
+                painter.setPen(QPen(Qt.GlobalColor.cyan, 1, Qt.PenStyle.DashLine))
+                painter.setBrush(QColor(0, 255, 255, 30))
+                painter.drawRect(self.move_select_rect.normalized())
+
+            # 2. Draw the currently selected text highlight and jump-ghost
+            if self.moving_text:
+                # Highlight original position
+                painter.setPen(QPen(Qt.GlobalColor.white, 1, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(self.moving_text._bounding_rect.adjusted(-2, -2, 2, 2))
+
+                # Ghost at mouse position (optional, but helpful for "point and click")
+                # We'll just show the highlight at the target position in mouseMove if we want,
+                # but for now let's just highlight the selection.
+
         # Draw current action
         if self.current_action:
             self.current_action.draw(painter)
@@ -259,18 +282,22 @@ class ScreenshotOverlay(QWidget):
 
         self._commit_text()
         
-        # Dedicated MOVE mode: allow dragging any text ANYWHERE on screen
+        # Dedicated MOVE mode: Box select then jump
         if self.current_mode == ToolMode.MOVE:
-            for action in reversed(self.drawing_actions):
-                if isinstance(action, TextAction) and action.contains(event.pos()):
-                    self.dragged_text = action
-                    self.drag_offset = action.point - event.pos()
-                    # Move to end of list so it draws on top
-                    self.drawing_actions.remove(action)
-                    self.drawing_actions.append(action)
-                    self.update()
-                    return
-            return # Don't do anything else in MOVE mode if we didn't hit text
+            if self.moving_text:
+                # We have a text selected, so this click moves it to the cursor
+                # Center the text or use the original offset? User said "at this position".
+                # Let's use the click point as the new text origin (base line start)
+                self.moving_text.point = event.pos()
+                self.moving_text = None
+                self.update()
+                return
+            else:
+                # Start drawing a selection box to grab a text
+                self.is_drawing = True
+                self.move_select_rect = QRect(event.pos(), event.pos())
+                self.update()
+                return
 
         if self.current_mode == ToolMode.SELECTION:
             # Check if we're clicking an existing text to move it (Drag mode)
@@ -321,6 +348,9 @@ class ScreenshotOverlay(QWidget):
         if self.is_selecting:
             self.selection_rect.setBottomRight(event.pos())
             self.update()
+        elif self.current_mode == ToolMode.MOVE and self.is_drawing:
+            self.move_select_rect.setBottomRight(event.pos())
+            self.update()
         elif self.dragged_text:
             self.dragged_text.point = event.pos() + self.drag_offset
             self.update()
@@ -344,29 +374,20 @@ class ScreenshotOverlay(QWidget):
                 self.set_mode(ToolMode.PEN)
             else:
                 self.selection_rect = QRect()
-        elif self.dragged_text:
-            self.dragged_text = None
-        elif self.is_drawing:
+        elif self.current_mode == ToolMode.MOVE and self.is_drawing:
             self.is_drawing = False
-            if self.current_action:
-                self.drawing_actions.append(self.current_action)
-                self.current_action = None
-
-        self.update()
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() != Qt.MouseButton.LeftButton:
-            return
-
-        if self.is_selecting:
-            self.is_selecting = False
-            self.selection_rect = self.selection_rect.normalized()
-            if self.selection_rect.width() > 10 and self.selection_rect.height() > 10:
-                self._update_toolbar_position()
-                self.toolbar.show()
-                self.set_mode(ToolMode.PEN)
-            else:
-                self.selection_rect = QRect()
+            norm_rect = self.move_select_rect.normalized()
+            # Find the text action inside this selection box
+            for action in reversed(self.drawing_actions):
+                if isinstance(action, TextAction):
+                    # Check if the text's bounding rect intersects our selection box
+                    if action._bounding_rect.intersects(norm_rect) or norm_rect.contains(action.point):
+                        self.moving_text = action
+                        # Move to top of drawing order
+                        self.drawing_actions.remove(action)
+                        self.drawing_actions.append(action)
+                        break
+            self.move_select_rect = QRect()
         elif self.dragged_text:
             self.dragged_text = None
         elif self.is_drawing:
