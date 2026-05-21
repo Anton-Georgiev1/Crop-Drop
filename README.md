@@ -6,7 +6,7 @@ Designed with a focus on speed and simplicity, Crop Drop stays out of your way u
 
 ---
 
-## ey Features
+## Key Features
 
 - **Global Hotkey Activation**: Trigger a capture instantly with `Print Screen` (customizable) from anywhere in your OS.
 - **Precise Annotations**: Use professional-grade drawing tools to highlight what matters.
