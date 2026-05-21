@@ -1,17 +1,16 @@
 import datetime
-from pathlib import Path
-from typing import cast, Any
-
-from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal
-from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage, QRegion
+from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer
+from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage, QRegion, QFontMetrics, QFont
 from PyQt6.QtWidgets import (
     QWidget,
     QApplication,
     QVBoxLayout,
     QHBoxLayout,
     QPushButton,
-    QInputDialog,
     QMessageBox,
+    QColorDialog,
+    QComboBox,
+    QLineEdit,
 )
 
 from config import get_settings
@@ -22,6 +21,7 @@ from drawing_tools import (
     RectangleAction,
     MarkerStroke,
     TextAction,
+    EraserStroke,
 )
 
 __all__ = ["ScreenshotOverlay"]
@@ -59,10 +59,24 @@ class ScreenshotOverlay(QWidget):
         self.current_color = QColor(Qt.GlobalColor.red)
         self.pen_thickness = 3
         self.marker_thickness = 15
+        self.eraser_thickness = 20
+        self.text_size = 16
 
         self.drawing_actions: list[DrawingAction] = []
         self.current_action: DrawingAction | None = None
         self.is_drawing = False
+
+        # Text moving logic
+        self.dragged_text: TextAction | None = None
+        self.drag_offset: QPoint = QPoint()
+
+        # Inline text editor
+        self.text_editor = QLineEdit(self)
+        self.text_editor.hide()
+        self.text_editor.setFrame(False)
+        self.text_editor.setStyleSheet("background: transparent; color: transparent;") # Real color painted below
+        self.text_editor.editingFinished.connect(self._commit_text)
+        self.text_editor_pos = QPoint()
 
         self._setup_toolbar()
         self.showFullScreen()
@@ -87,6 +101,21 @@ class ScreenshotOverlay(QWidget):
         self.btn_rect = self._create_tool_button("Rect", ToolMode.RECTANGLE, layout)
         self.btn_marker = self._create_tool_button("Marker", ToolMode.MARKER, layout)
         self.btn_text = self._create_tool_button("Text", ToolMode.TEXT, layout)
+        self.btn_eraser = self._create_tool_button("Eraser", ToolMode.ERASER, layout)
+
+        # Color picker
+        self.btn_color = QPushButton()
+        self.btn_color.setFixedSize(24, 24)
+        self._update_color_btn()
+        self.btn_color.clicked.connect(self._pick_color)
+        layout.addWidget(self.btn_color)
+
+        # Text size picker
+        self.combo_size = QComboBox()
+        self.combo_size.addItems(["12", "14", "16", "20", "24", "32"])
+        self.combo_size.setCurrentText(str(self.text_size))
+        self.combo_size.currentTextChanged.connect(self._change_text_size)
+        layout.addWidget(self.combo_size)
 
         copy_btn = QPushButton("Copy")
         copy_btn.clicked.connect(self._copy_screenshot)
@@ -111,12 +140,39 @@ class ScreenshotOverlay(QWidget):
 
     def set_mode(self, mode: ToolMode) -> None:
         """Sets the current tool mode and unchecks other buttons."""
+        self._commit_text() # Commit any pending text before switching
         self.current_mode = mode
         self.btn_select.setChecked(mode == ToolMode.SELECTION)
         self.btn_pen.setChecked(mode == ToolMode.PEN)
         self.btn_rect.setChecked(mode == ToolMode.RECTANGLE)
         self.btn_marker.setChecked(mode == ToolMode.MARKER)
         self.btn_text.setChecked(mode == ToolMode.TEXT)
+        self.btn_eraser.setChecked(mode == ToolMode.ERASER)
+        
+        self.combo_size.setVisible(mode == ToolMode.TEXT)
+
+    def _update_color_btn(self) -> None:
+        self.btn_color.setStyleSheet(f"background-color: {self.current_color.name()}; border: 1px solid white;")
+        
+    def _pick_color(self) -> None:
+        color = QColorDialog.getColor(self.current_color, self, "Pick Color")
+        if color.isValid():
+            self.current_color = color
+            self._update_color_btn()
+            
+            # If a text action is being edited or was just dragged, update its color
+            if self.dragged_text:
+                self.dragged_text.color = self.current_color
+                self.update()
+            
+    def _change_text_size(self, size_str: str) -> None:
+        try:
+            self.text_size = int(size_str)
+            if self.dragged_text:
+                self.dragged_text.font_size = self.text_size
+                self.update()
+        except ValueError:
+            pass
 
     def paintEvent(self, event: Any) -> None:
         painter = QPainter(self)
@@ -163,23 +219,63 @@ class ScreenshotOverlay(QWidget):
 
         # Draw all actions
         for action in self.drawing_actions:
-            action.draw(painter)
+            if isinstance(action, EraserStroke):
+                # Custom drawing for Eraser: draw original pixels
+                pen = QPen(QBrush(self.original_pixmap), action.thickness)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                for i in range(len(action.points) - 1):
+                    painter.drawLine(action.points[i], action.points[i + 1])
+            else:
+                action.draw(painter)
 
         # Draw current action
         if self.current_action:
-            self.current_action.draw(painter)
+            if isinstance(self.current_action, EraserStroke):
+                pen = QPen(QBrush(self.original_pixmap), self.current_action.thickness)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                for i in range(len(self.current_action.points) - 1):
+                    painter.drawLine(self.current_action.points[i], self.current_action.points[i + 1])
+            else:
+                self.current_action.draw(painter)
+
+        # Draw text editor fake text
+        if self.text_editor.isVisible():
+            font = painter.font()
+            font.setPointSize(self.text_size)
+            painter.setFont(font)
+            painter.setPen(QPen(self.current_color))
+            painter.drawText(self.text_editor_pos, self.text_editor.text() + "|")
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
             return
 
+        self._commit_text()
         if self.current_mode == ToolMode.SELECTION:
             self.is_selecting = True
             self.selection_rect.setTopLeft(event.pos())
             self.selection_rect.setBottomRight(event.pos())
             self.toolbar.hide()
-        elif not self.selection_rect.isNull() and self.selection_rect.contains(event.pos()):
+        elif not self.selection_rect.isNull() and self.selection_rect.normalized().contains(event.pos()):
+            # Hit test for text
+            if self.current_mode in (ToolMode.TEXT, ToolMode.SELECTION):
+                for action in reversed(self.drawing_actions):
+                    if isinstance(action, TextAction) and action.contains(event.pos()):
+                        self.dragged_text = action
+                        self.drag_offset = action.point - event.pos()
+                        # Move to end of list so it draws on top
+                        self.drawing_actions.remove(action)
+                        self.drawing_actions.append(action)
+                        self.update()
+                        return
+
             self.is_drawing = True
+            self.dragged_text = None
+            
             if self.current_mode == ToolMode.PEN:
                 stroke = PenStroke(color=self.current_color, thickness=self.pen_thickness)
                 stroke.add_point(event.pos())
@@ -188,15 +284,15 @@ class ScreenshotOverlay(QWidget):
                 stroke = MarkerStroke(color=self.current_color, thickness=self.marker_thickness)
                 stroke.add_point(event.pos())
                 self.current_action = stroke
+            elif self.current_mode == ToolMode.ERASER:
+                stroke = EraserStroke(thickness=self.eraser_thickness)
+                stroke.add_point(event.pos())
+                self.current_action = stroke
             elif self.current_mode == ToolMode.RECTANGLE:
                 rect = QRect(event.pos(), event.pos())
                 self.current_action = RectangleAction(color=self.current_color, thickness=self.pen_thickness, rect=rect)
             elif self.current_mode == ToolMode.TEXT:
-                text, ok = QInputDialog.getText(self, "Text Input", "Enter text:")
-                if ok and text:
-                    action = TextAction(color=self.current_color, point=event.pos(), text=text)
-                    self.drawing_actions.append(action)
-                self.is_drawing = False
+                self._start_text_editor(event.pos())
 
         self.update()
 
@@ -204,8 +300,11 @@ class ScreenshotOverlay(QWidget):
         if self.is_selecting:
             self.selection_rect.setBottomRight(event.pos())
             self.update()
+        elif self.dragged_text:
+            self.dragged_text.point = event.pos() + self.drag_offset
+            self.update()
         elif self.is_drawing and self.current_action:
-            if isinstance(self.current_action, (PenStroke, MarkerStroke)):
+            if isinstance(self.current_action, (PenStroke, MarkerStroke, EraserStroke)):
                 self.current_action.add_point(event.pos())
             elif isinstance(self.current_action, RectangleAction):
                 self.current_action.rect.setBottomRight(event.pos())
@@ -221,10 +320,11 @@ class ScreenshotOverlay(QWidget):
             if self.selection_rect.width() > 10 and self.selection_rect.height() > 10:
                 self._update_toolbar_position()
                 self.toolbar.show()
-                # Switch to Pen mode automatically after selection for convenience
                 self.set_mode(ToolMode.PEN)
             else:
                 self.selection_rect = QRect()
+        elif self.dragged_text:
+            self.dragged_text = None
         elif self.is_drawing:
             self.is_drawing = False
             if self.current_action:
@@ -253,9 +353,47 @@ class ScreenshotOverlay(QWidget):
 
         self.toolbar.move(x, y)
 
+    def _start_text_editor(self, pos: QPoint) -> None:
+        """Starts the inline text editor."""
+        self.text_editor_pos = pos
+        font = QFont()
+        font.setPointSize(self.text_size)
+        metrics = QFontMetrics(font)
+        
+        # Position the line edit so text aligns with the click
+        self.text_editor.setFont(font)
+        self.text_editor.setGeometry(pos.x(), pos.y() - metrics.ascent(), 500, metrics.height() + 10)
+        self.text_editor.setText("")
+        self.text_editor.show()
+        self.text_editor.setFocus()
+        
+        # We repaint text manually in paintEvent so it looks seamless
+        self.text_editor.textChanged.connect(lambda: self.update())
+
+    def _commit_text(self) -> None:
+        if self.text_editor.isVisible():
+            text = self.text_editor.text()
+            if text:
+                action = TextAction(color=self.current_color, point=self.text_editor_pos, text=text, font_size=self.text_size)
+                self.drawing_actions.append(action)
+            self.text_editor.hide()
+            self.text_editor.setText("")
+            self.text_editor.textChanged.disconnect()
+            self.update()
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.text_editor.isVisible():
+            if event.key() == Qt.Key.Key_Escape:
+                self.text_editor.hide()
+                self.text_editor.setText("")
+                self.update()
+            return
+
         if event.key() == Qt.Key.Key_Escape:
             self._close_overlay()
+        elif event.key() == Qt.Key.Key_Delete and self.dragged_text:
+            # Optionally allow deleting text if hovered/selected and Delete is pressed
+            pass
         elif event.key() == Qt.Key.Key_Z and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
             # Simple Undo
             if self.drawing_actions:
