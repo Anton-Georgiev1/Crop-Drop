@@ -14,7 +14,7 @@ class ToolMode(enum.Enum):
     RECTANGLE = enum.auto()
     MARKER = enum.auto()
     TEXT = enum.auto()
-    ERASER = enum.auto()
+    MOVE = enum.auto()
 
 
 class DrawingAction(Protocol):
@@ -78,25 +78,6 @@ class MarkerStroke:
         marker_color = QColor(self.color)
         marker_color.setAlpha(100)  # Semi-transparent
         pen = QPen(marker_color, self.thickness)
-        painter.setPen(pen)
-        for i in range(len(self.points) - 1):
-            painter.drawLine(self.points[i], self.points[i + 1])
-
-
-@dataclass
-class EraserStroke:
-    """A stroke that acts as an eraser by painting original pixels."""
-
-    thickness: int
-    points: list[QPoint] = field(default_factory=list)
-
-    def add_point(self, point: QPoint) -> None:
-        self.points.append(point)
-
-    def draw(self, painter: QPainter) -> None:
-        if len(self.points) < 2:
-            return
-        pen = QPen(Qt.GlobalColor.white, self.thickness)
         painter.setPen(pen)
         for i in range(len(self.points) - 1):
             painter.drawLine(self.points[i], self.points[i + 1])
