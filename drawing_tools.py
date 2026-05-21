@@ -2,7 +2,7 @@ import enum
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from PyQt6.QtCore import QPoint, QRect
+from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen
 
 
@@ -96,14 +96,6 @@ class EraserStroke:
     def draw(self, painter: QPainter) -> None:
         if len(self.points) < 2:
             return
-        # The actual 'erasing' logic (restoring original pixels)
-        # needs the original pixmap. This is tricky to do in the action itself
-        # without passing the pixmap. So we just draw a thick line with a special composition mode,
-        # OR we just store the points and let the overlay handle it.
-        # Actually, if we use CompositionMode_Clear, it makes pixels transparent.
-        # But we are drawing on a QPixmap that starts as a copy of the screen.
-        # It's better if `EraserStroke` simply receives a QBrush with the original pixmap
-        # from the overlay before drawing. The overlay will configure the painter.
         pen = QPen(Qt.GlobalColor.white, self.thickness)
         painter.setPen(pen)
         for i in range(len(self.points) - 1):
