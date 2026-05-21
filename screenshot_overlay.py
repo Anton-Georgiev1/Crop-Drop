@@ -1,6 +1,21 @@
 import datetime
+from typing import Any
+
 from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer
-from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage, QRegion, QFontMetrics, QFont
+from PyQt6.QtGui import (
+    QPainter,
+    QColor,
+    QPen,
+    QPixmap,
+    QMouseEvent,
+    QKeyEvent,
+    QBrush,
+    QImage,
+    QRegion,
+    QFontMetrics,
+    QFont,
+    QPaintEvent,
+)
 from PyQt6.QtWidgets import (
     QWidget,
     QApplication,
@@ -174,7 +189,7 @@ class ScreenshotOverlay(QWidget):
         except ValueError:
             pass
 
-    def paintEvent(self, event: Any) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
