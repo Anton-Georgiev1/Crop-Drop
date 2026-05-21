@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import cast, Any
 
 from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal
-from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage
+from PyQt6.QtGui import QPainter, QColor, QPen, QPixmap, QMouseEvent, QKeyEvent, QBrush, QImage, QRegion
 from PyQt6.QtWidgets import (
     QWidget,
     QApplication,
@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
     QInputDialog,
-    QFileDialog,
     QMessageBox,
 )
 
@@ -122,44 +121,38 @@ class ScreenshotOverlay(QWidget):
         # Draw the original screenshot
         painter.drawPixmap(0, 0, self.original_pixmap)
 
-        # Draw the dark overlay
-        if self.current_mode == ToolMode.SELECTION and not self.selection_rect.isNull():
-            # If we have a selection, draw dark overlay everywhere except the selection
-            region = QPainter(self)
-            painter.setBrush(QBrush(self.overlay_color))
-            painter.setPen(Qt.PenStyle.NoPen)
-            
-            # Top rect
-            painter.drawRect(0, 0, self.width(), self.selection_rect.top())
-            # Bottom rect
-            painter.drawRect(0, self.selection_rect.bottom() + 1, self.width(), self.height() - self.selection_rect.bottom() - 1)
-            # Left rect
-            painter.drawRect(0, self.selection_rect.top(), self.selection_rect.left(), self.selection_rect.height())
-            # Right rect
-            painter.drawRect(self.selection_rect.right() + 1, self.selection_rect.top(), self.width() - self.selection_rect.right() - 1, self.selection_rect.height())
-            
-            # Draw selection border
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(Qt.GlobalColor.white, 1, Qt.PenStyle.DashLine))
-            painter.drawRect(self.selection_rect)
+        normalized_rect = self.selection_rect.normalized()
 
-        elif self.selection_rect.isNull():
+        # Draw the dark overlay
+        if self.current_mode == ToolMode.SELECTION and not normalized_rect.isNull():
+            # Create a region for the whole screen
+            dark_region = QRegion(self.rect())
+            # Subtract the selection region
+            dark_region = dark_region.subtracted(QRegion(normalized_rect))
+            
+            painter.setClipRegion(dark_region)
+            painter.fillRect(self.rect(), self.overlay_color)
+            
+            # Reset clipping to draw the border
+            painter.setClipping(False)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(Qt.GlobalColor.white, 2, Qt.PenStyle.DashLine))
+            painter.drawRect(normalized_rect)
+
+        elif normalized_rect.isNull():
             # No selection yet, dim the whole screen
-            painter.setBrush(QBrush(self.overlay_color))
-            painter.drawRect(self.rect())
+            painter.fillRect(self.rect(), self.overlay_color)
         else:
             # We have a selection but we are not in selection mode
-            # Keep dimming outside
-            painter.setBrush(QBrush(self.overlay_color))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRect(0, 0, self.width(), self.selection_rect.top())
-            painter.drawRect(0, self.selection_rect.bottom() + 1, self.width(), self.height() - self.selection_rect.bottom() - 1)
-            painter.drawRect(0, self.selection_rect.top(), self.selection_rect.left(), self.selection_rect.height())
-            painter.drawRect(self.selection_rect.right() + 1, self.selection_rect.top(), self.width() - self.selection_rect.right() - 1, self.selection_rect.height())
+            # Dim outside
+            dark_region = QRegion(self.rect()).subtracted(QRegion(normalized_rect))
+            painter.setClipRegion(dark_region)
+            painter.fillRect(self.rect(), self.overlay_color)
+            painter.setClipping(False)
 
         # Clip drawing to selection area if it exists
-        if not self.selection_rect.isNull():
-            painter.setClipRect(self.selection_rect)
+        if not normalized_rect.isNull():
+            painter.setClipRect(normalized_rect)
 
         # Draw all actions
         for action in self.drawing_actions:
@@ -263,13 +256,13 @@ class ScreenshotOverlay(QWidget):
                 self.update()
 
     def _save_screenshot(self) -> None:
-        if self.selection_rect.isNull():
+        normalized_rect = self.selection_rect.normalized()
+        if normalized_rect.isNull():
             return
 
         self.toolbar.hide()
         
         # We need to grab only the selected region
-        # First, draw everything onto a new pixmap
         result_pixmap = QPixmap(self.original_pixmap.size())
         painter = QPainter(result_pixmap)
         painter.drawPixmap(0, 0, self.original_pixmap)
@@ -281,7 +274,7 @@ class ScreenshotOverlay(QWidget):
         painter.end()
 
         # Crop to selection
-        cropped = result_pixmap.copy(self.selection_rect)
+        cropped = result_pixmap.copy(normalized_rect)
 
         settings = get_settings()
         default_dir = Path(settings.default_save_dir)
@@ -290,23 +283,9 @@ class ScreenshotOverlay(QWidget):
         filename = f"Screenshot_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
         default_path = default_dir / filename
 
-        save_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save Screenshot",
-            str(default_path),
-            "Images (*.png *.jpg)",
-        )
-
-        if save_path:
-            cropped.save(save_path)
-            # Update default dir if user changed it
-            new_dir = Path(save_path).parent
-            if new_dir != default_dir:
-                settings.default_save_dir = str(new_dir)
-                settings.save()
-            self._close_overlay()
-        else:
-            self.toolbar.show()
+        cropped.save(str(default_path))
+        
+        self._close_overlay()
 
     def _close_overlay(self) -> None:
         self.closed.emit()
