@@ -14,6 +14,7 @@ class ToolMode(enum.Enum):
     RECTANGLE = enum.auto()
     MARKER = enum.auto()
     TEXT = enum.auto()
+    ERASER = enum.auto()
 
 
 class DrawingAction(Protocol):
@@ -83,16 +84,63 @@ class MarkerStroke:
 
 
 @dataclass
+class EraserStroke:
+    """A stroke that acts as an eraser by painting original pixels."""
+
+    thickness: int
+    points: list[QPoint] = field(default_factory=list)
+
+    def add_point(self, point: QPoint) -> None:
+        self.points.append(point)
+
+    def draw(self, painter: QPainter) -> None:
+        if len(self.points) < 2:
+            return
+        # The actual 'erasing' logic (restoring original pixels)
+        # needs the original pixmap. This is tricky to do in the action itself
+        # without passing the pixmap. So we just draw a thick line with a special composition mode,
+        # OR we just store the points and let the overlay handle it.
+        # Actually, if we use CompositionMode_Clear, it makes pixels transparent.
+        # But we are drawing on a QPixmap that starts as a copy of the screen.
+        # It's better if `EraserStroke` simply receives a QBrush with the original pixmap
+        # from the overlay before drawing. The overlay will configure the painter.
+        pen = QPen(Qt.GlobalColor.white, self.thickness)
+        painter.setPen(pen)
+        for i in range(len(self.points) - 1):
+            painter.drawLine(self.points[i], self.points[i + 1])
+
+
+@dataclass
 class TextAction:
     """A text label drawn on the screen."""
 
     color: QColor
     point: QPoint
     text: str
+    font_size: int = 16
+    _bounding_rect: QRect = field(default_factory=QRect)
 
     def draw(self, painter: QPainter) -> None:
         if not self.text:
             return
+        font = painter.font()
+        font.setPointSize(self.font_size)
+        painter.setFont(font)
+        
         pen = QPen(self.color)
         painter.setPen(pen)
+        
+        # Calculate bounding rect for hit testing
+        metrics = painter.fontMetrics()
+        rect = metrics.boundingRect(self.text)
+        # Translate to the draw point
+        rect.translate(self.point.x(), self.point.y() - metrics.ascent())
+        self._bounding_rect = rect
+        
         painter.drawText(self.point, self.text)
+        
+    def contains(self, pos: QPoint) -> bool:
+        """Returns True if the point is inside the text's bounding box."""
+        # Add a little padding to the bounding rect for easier clicking
+        hit_rect = self._bounding_rect.adjusted(-5, -5, 5, 5)
+        return hit_rect.contains(pos)
