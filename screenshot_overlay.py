@@ -37,7 +37,6 @@ from drawing_tools import (
     RectangleAction,
     MarkerStroke,
     TextAction,
-    EraserStroke,
 )
 
 __all__ = ["ScreenshotOverlay"]
@@ -75,7 +74,6 @@ class ScreenshotOverlay(QWidget):
         self.current_color = QColor(Qt.GlobalColor.red)
         self.pen_thickness = 3
         self.marker_thickness = 15
-        self.eraser_thickness = 20
         self.text_size = 16
 
         self.drawing_actions: list[DrawingAction] = []
@@ -85,6 +83,7 @@ class ScreenshotOverlay(QWidget):
         # Text moving logic
         self.dragged_text: TextAction | None = None
         self.drag_offset: QPoint = QPoint()
+        self.moving_text: TextAction | None = None # For dedicated MOVE mode
 
         # Inline text editor
         self.text_editor = QLineEdit(self)
@@ -130,7 +129,7 @@ class ScreenshotOverlay(QWidget):
         )
         layout.addWidget(self.combo_size)
 
-        self.btn_eraser = self._create_tool_button("Eraser", ToolMode.ERASER, layout)
+        self.btn_move = self._create_tool_button("Move", ToolMode.MOVE, layout)
 
         # Color picker
         self.btn_color = QPushButton()
@@ -164,12 +163,13 @@ class ScreenshotOverlay(QWidget):
         """Sets the current tool mode and unchecks other buttons."""
         self._commit_text() # Commit any pending text before switching
         self.current_mode = mode
+        self.moving_text = None
         self.btn_select.setChecked(mode == ToolMode.SELECTION)
         self.btn_pen.setChecked(mode == ToolMode.PEN)
         self.btn_rect.setChecked(mode == ToolMode.RECTANGLE)
         self.btn_marker.setChecked(mode == ToolMode.MARKER)
         self.btn_text.setChecked(mode == ToolMode.TEXT)
-        self.btn_eraser.setChecked(mode == ToolMode.ERASER)
+        self.btn_move.setChecked(mode == ToolMode.MOVE)
         
         self.combo_size.setVisible(mode == ToolMode.TEXT)
 
@@ -241,28 +241,16 @@ class ScreenshotOverlay(QWidget):
 
         # Draw all actions
         for action in self.drawing_actions:
-            if isinstance(action, EraserStroke):
-                # Custom drawing for Eraser: draw original pixels
-                pen = QPen(QBrush(self.original_pixmap), action.thickness)
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(pen)
-                for i in range(len(action.points) - 1):
-                    painter.drawLine(action.points[i], action.points[i + 1])
-            else:
-                action.draw(painter)
+            action.draw(painter)
+
+        # Highlight text being moved in MOVE mode
+        if self.current_mode == ToolMode.MOVE and self.moving_text:
+            painter.setPen(QPen(Qt.GlobalColor.white, 1, Qt.PenStyle.DashLine))
+            painter.drawRect(self.moving_text._bounding_rect.adjusted(-2, -2, 2, 2))
 
         # Draw current action
         if self.current_action:
-            if isinstance(self.current_action, EraserStroke):
-                pen = QPen(QBrush(self.original_pixmap), self.current_action.thickness)
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(pen)
-                for i in range(len(self.current_action.points) - 1):
-                    painter.drawLine(self.current_action.points[i], self.current_action.points[i + 1])
-            else:
-                self.current_action.draw(painter)
+            self.current_action.draw(painter)
 
         # Draw text editor fake text
         if self.text_editor.isVisible():
@@ -277,8 +265,29 @@ class ScreenshotOverlay(QWidget):
             return
 
         self._commit_text()
+        
+        # New MOVE mode logic: Click to select, Click to place
+        if self.current_mode == ToolMode.MOVE:
+            if self.moving_text:
+                # Place the text at the click location (accounting for original offset)
+                self.moving_text.point = event.pos() + self.drag_offset
+                self.moving_text = None
+                self.update()
+                return
+            else:
+                # Try to select text to move
+                for action in reversed(self.drawing_actions):
+                    if isinstance(action, TextAction) and action.contains(event.pos()):
+                        self.moving_text = action
+                        self.drag_offset = action.point - event.pos()
+                        # Move to end of list so it draws on top
+                        self.drawing_actions.remove(action)
+                        self.drawing_actions.append(action)
+                        self.update()
+                        return
+
         if self.current_mode == ToolMode.SELECTION:
-            # First, check if we're clicking an existing text to move it
+            # First, check if we're clicking an existing text to move it (Drag mode)
             for action in reversed(self.drawing_actions):
                 if isinstance(action, TextAction) and action.contains(event.pos()):
                     self.dragged_text = action
@@ -293,16 +302,16 @@ class ScreenshotOverlay(QWidget):
             self.selection_rect.setBottomRight(event.pos())
             self.toolbar.hide()
         elif not self.selection_rect.isNull() and self.selection_rect.normalized().contains(event.pos()):
-            # Hit test for text in ANY mode within the selection
-            for action in reversed(self.drawing_actions):
-                if isinstance(action, TextAction) and action.contains(event.pos()):
-                    self.dragged_text = action
-                    self.drag_offset = action.point - event.pos()
-                    # Move to end of list so it draws on top
-                    self.drawing_actions.remove(action)
-                    self.drawing_actions.append(action)
-                    self.update()
-                    return
+            # Hit test for text in ANY mode within the selection (except MOVE which handled above)
+            if self.current_mode != ToolMode.MOVE:
+                for action in reversed(self.drawing_actions):
+                    if isinstance(action, TextAction) and action.contains(event.pos()):
+                        self.dragged_text = action
+                        self.drag_offset = action.point - event.pos()
+                        self.drawing_actions.remove(action)
+                        self.drawing_actions.append(action)
+                        self.update()
+                        return
 
             self.is_drawing = True
             self.dragged_text = None
@@ -313,10 +322,6 @@ class ScreenshotOverlay(QWidget):
                 self.current_action = stroke
             elif self.current_mode == ToolMode.MARKER:
                 stroke = MarkerStroke(color=self.current_color, thickness=self.marker_thickness)
-                stroke.add_point(event.pos())
-                self.current_action = stroke
-            elif self.current_mode == ToolMode.ERASER:
-                stroke = EraserStroke(thickness=self.eraser_thickness)
                 stroke.add_point(event.pos())
                 self.current_action = stroke
             elif self.current_mode == ToolMode.RECTANGLE:
@@ -334,12 +339,39 @@ class ScreenshotOverlay(QWidget):
         elif self.dragged_text:
             self.dragged_text.point = event.pos() + self.drag_offset
             self.update()
+        elif self.current_mode == ToolMode.MOVE and self.moving_text:
+            # Ghosting effect: show where it would be placed
+            # We don't update the actual point yet to keep it "placeable" on click
+            self.update()
         elif self.is_drawing and self.current_action:
-            if isinstance(self.current_action, (PenStroke, MarkerStroke, EraserStroke)):
+            if isinstance(self.current_action, (PenStroke, MarkerStroke)):
                 self.current_action.add_point(event.pos())
             elif isinstance(self.current_action, RectangleAction):
                 self.current_action.rect.setBottomRight(event.pos())
             self.update()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+
+        if self.is_selecting:
+            self.is_selecting = False
+            self.selection_rect = self.selection_rect.normalized()
+            if self.selection_rect.width() > 10 and self.selection_rect.height() > 10:
+                self._update_toolbar_position()
+                self.toolbar.show()
+                self.set_mode(ToolMode.PEN)
+            else:
+                self.selection_rect = QRect()
+        elif self.dragged_text:
+            self.dragged_text = None
+        elif self.is_drawing:
+            self.is_drawing = False
+            if self.current_action:
+                self.drawing_actions.append(self.current_action)
+                self.current_action = None
+
+        self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
