@@ -1,4 +1,5 @@
 import datetime
+from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal, QTimer
@@ -116,6 +117,19 @@ class ScreenshotOverlay(QWidget):
         self.btn_rect = self._create_tool_button("Rect", ToolMode.RECTANGLE, layout)
         self.btn_marker = self._create_tool_button("Marker", ToolMode.MARKER, layout)
         self.btn_text = self._create_tool_button("Text", ToolMode.TEXT, layout)
+        
+        # Text size picker next to Text tool
+        self.combo_size = QComboBox()
+        self.combo_size.addItems(["12", "14", "16", "20", "24", "32", "48", "64"])
+        self.combo_size.setCurrentText(str(self.text_size))
+        self.combo_size.currentTextChanged.connect(self._change_text_size)
+        self.combo_size.setStyleSheet(
+            "QComboBox { background-color: #3b3b3b; color: white; border: 1px solid #555; padding: 2px; border-radius: 3px; min-width: 50px; }"
+            "QComboBox:hover { background-color: #4b4b4b; }"
+            "QComboBox QAbstractItemView { background-color: #2b2b2b; color: white; selection-background-color: #0078d7; }"
+        )
+        layout.addWidget(self.combo_size)
+
         self.btn_eraser = self._create_tool_button("Eraser", ToolMode.ERASER, layout)
 
         # Color picker
@@ -124,13 +138,6 @@ class ScreenshotOverlay(QWidget):
         self._update_color_btn()
         self.btn_color.clicked.connect(self._pick_color)
         layout.addWidget(self.btn_color)
-
-        # Text size picker
-        self.combo_size = QComboBox()
-        self.combo_size.addItems(["12", "14", "16", "20", "24", "32"])
-        self.combo_size.setCurrentText(str(self.text_size))
-        self.combo_size.currentTextChanged.connect(self._change_text_size)
-        layout.addWidget(self.combo_size)
 
         copy_btn = QPushButton("Copy")
         copy_btn.clicked.connect(self._copy_screenshot)
@@ -271,22 +278,31 @@ class ScreenshotOverlay(QWidget):
 
         self._commit_text()
         if self.current_mode == ToolMode.SELECTION:
+            # First, check if we're clicking an existing text to move it
+            for action in reversed(self.drawing_actions):
+                if isinstance(action, TextAction) and action.contains(event.pos()):
+                    self.dragged_text = action
+                    self.drag_offset = action.point - event.pos()
+                    self.drawing_actions.remove(action)
+                    self.drawing_actions.append(action)
+                    self.update()
+                    return
+
             self.is_selecting = True
             self.selection_rect.setTopLeft(event.pos())
             self.selection_rect.setBottomRight(event.pos())
             self.toolbar.hide()
         elif not self.selection_rect.isNull() and self.selection_rect.normalized().contains(event.pos()):
-            # Hit test for text
-            if self.current_mode in (ToolMode.TEXT, ToolMode.SELECTION):
-                for action in reversed(self.drawing_actions):
-                    if isinstance(action, TextAction) and action.contains(event.pos()):
-                        self.dragged_text = action
-                        self.drag_offset = action.point - event.pos()
-                        # Move to end of list so it draws on top
-                        self.drawing_actions.remove(action)
-                        self.drawing_actions.append(action)
-                        self.update()
-                        return
+            # Hit test for text in ANY mode within the selection
+            for action in reversed(self.drawing_actions):
+                if isinstance(action, TextAction) and action.contains(event.pos()):
+                    self.dragged_text = action
+                    self.drag_offset = action.point - event.pos()
+                    # Move to end of list so it draws on top
+                    self.drawing_actions.remove(action)
+                    self.drawing_actions.append(action)
+                    self.update()
+                    return
 
             self.is_drawing = True
             self.dragged_text = None
