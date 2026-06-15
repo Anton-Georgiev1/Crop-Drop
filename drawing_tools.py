@@ -14,6 +14,8 @@ class ToolMode(enum.Enum):
     RECTANGLE = enum.auto()
     MARKER = enum.auto()
     TEXT = enum.auto()
+    LINE = enum.auto()
+    ARROW = enum.auto()
     MOVE = enum.auto()
 
 
@@ -59,6 +61,59 @@ class RectangleAction:
         pen = QPen(self.color, self.thickness)
         painter.setPen(pen)
         painter.drawRect(self.rect)
+
+
+@dataclass
+class LineAction:
+    """A straight line."""
+
+    color: QColor
+    thickness: int
+    start: QPoint
+    end: QPoint
+
+    def draw(self, painter: QPainter) -> None:
+        if self.start == self.end:
+            return
+        pen = QPen(self.color, self.thickness)
+        painter.setPen(pen)
+        painter.drawLine(self.start, self.end)
+
+
+@dataclass
+class ArrowAction:
+    """An arrow pointing from start to end."""
+
+    color: QColor
+    thickness: int
+    start: QPoint
+    end: QPoint
+
+    def draw(self, painter: QPainter) -> None:
+        if self.start == self.end:
+            return
+        pen = QPen(self.color, self.thickness)
+        painter.setPen(pen)
+        painter.drawLine(self.start, self.end)
+
+        # Draw arrow head
+        import math
+        
+        angle = math.atan2(self.end.y() - self.start.y(), self.end.x() - self.start.x())
+        head_length = self.thickness * 4
+        head_angle = math.pi / 6  # 30 degrees
+
+        head1 = QPoint(
+            int(self.end.x() - head_length * math.cos(angle - head_angle)),
+            int(self.end.y() - head_length * math.sin(angle - head_angle))
+        )
+        head2 = QPoint(
+            int(self.end.x() - head_length * math.cos(angle + head_angle)),
+            int(self.end.y() - head_length * math.sin(angle + head_angle))
+        )
+
+        painter.drawLine(self.end, head1)
+        painter.drawLine(self.end, head2)
 
 
 @dataclass
