@@ -35,6 +35,8 @@ from drawing_tools import (
     DrawingAction,
     PenStroke,
     RectangleAction,
+    LineAction,
+    ArrowAction,
     MarkerStroke,
     TextAction,
 )
@@ -114,6 +116,8 @@ class ScreenshotOverlay(QWidget):
         self.btn_select = self._create_tool_button("Select", ToolMode.SELECTION, layout)
         self.btn_select.setChecked(True)
         self.btn_pen = self._create_tool_button("Pen", ToolMode.PEN, layout)
+        self.btn_line = self._create_tool_button("Line", ToolMode.LINE, layout)
+        self.btn_arrow = self._create_tool_button("Arrow", ToolMode.ARROW, layout)
         self.btn_rect = self._create_tool_button("Rect", ToolMode.RECTANGLE, layout)
         self.btn_marker = self._create_tool_button("Marker", ToolMode.MARKER, layout)
         self.btn_text = self._create_tool_button("Text", ToolMode.TEXT, layout)
@@ -168,6 +172,8 @@ class ScreenshotOverlay(QWidget):
         self.move_select_rect = QRect()
         self.btn_select.setChecked(mode == ToolMode.SELECTION)
         self.btn_pen.setChecked(mode == ToolMode.PEN)
+        self.btn_line.setChecked(mode == ToolMode.LINE)
+        self.btn_arrow.setChecked(mode == ToolMode.ARROW)
         self.btn_rect.setChecked(mode == ToolMode.RECTANGLE)
         self.btn_marker.setChecked(mode == ToolMode.MARKER)
         self.btn_text.setChecked(mode == ToolMode.TEXT)
@@ -339,6 +345,10 @@ class ScreenshotOverlay(QWidget):
             elif self.current_mode == ToolMode.RECTANGLE:
                 rect = QRect(event.pos(), event.pos())
                 self.current_action = RectangleAction(color=self.current_color, thickness=self.pen_thickness, rect=rect)
+            elif self.current_mode == ToolMode.LINE:
+                self.current_action = LineAction(color=self.current_color, thickness=self.pen_thickness, start=event.pos(), end=event.pos())
+            elif self.current_mode == ToolMode.ARROW:
+                self.current_action = ArrowAction(color=self.current_color, thickness=self.pen_thickness, start=event.pos(), end=event.pos())
             elif self.current_mode == ToolMode.TEXT:
                 self._start_text_editor(event.pos())
 
@@ -359,6 +369,8 @@ class ScreenshotOverlay(QWidget):
                 self.current_action.add_point(event.pos())
             elif isinstance(self.current_action, RectangleAction):
                 self.current_action.rect.setBottomRight(event.pos())
+            elif isinstance(self.current_action, (LineAction, ArrowAction)):
+                self.current_action.end = event.pos()
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
