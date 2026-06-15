@@ -30,6 +30,11 @@ class AppSettings(BaseSettings):
         description="The global hotkey to trigger a screenshot.",
     )
 
+    start_with_windows: bool = Field(
+        default=False,
+        description="Whether the application should start automatically when Windows starts.",
+    )
+
     def save(self, filepath: Path = CONFIG_FILE) -> None:
         """Saves the current configuration to a JSON file."""
         data = self.model_dump()
