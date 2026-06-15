@@ -44,25 +44,25 @@ class AppTrayIcon(QSystemTrayIcon):
     def _setup_menu(self) -> None:
         self.menu = QMenu()
 
-        self.action_capture = QAction("Take Screenshot", self)
+        self.action_capture = QAction("📸 Take Screenshot", self)
         self.action_capture.triggered.connect(self.take_screenshot)
         self.menu.addAction(self.action_capture)
 
         self.menu.addSeparator()
 
-        self.action_open_folder = QAction("Open Default Folder", self)
+        self.action_open_folder = QAction("📁 Open Default Folder", self)
         self.action_open_folder.triggered.connect(self.open_default_folder)
         self.menu.addAction(self.action_open_folder)
 
-        self.action_change_folder = QAction("Change Default Folder...", self)
+        self.action_change_folder = QAction("⚙️ Change Default Folder...", self)
         self.action_change_folder.triggered.connect(self.change_default_folder)
         self.menu.addAction(self.action_change_folder)
 
-        self.action_change_shortcut = QAction("Change Shortcut...", self)
+        self.action_change_shortcut = QAction("⌨️ Change Shortcut...", self)
         self.action_change_shortcut.triggered.connect(self.change_shortcut)
         self.menu.addAction(self.action_change_shortcut)
 
-        self.action_startup = QAction("Start with Windows", self)
+        self.action_startup = QAction("🚀 Start with Windows", self)
         self.action_startup.setCheckable(True)
         settings = get_settings()
         self.action_startup.setChecked(settings.start_with_windows)
@@ -71,7 +71,7 @@ class AppTrayIcon(QSystemTrayIcon):
 
         self.menu.addSeparator()
 
-        self.action_quit = QAction("Quit", self)
+        self.action_quit = QAction("❌ Quit", self)
         self.action_quit.triggered.connect(QApplication.instance().quit) # type: ignore
         self.menu.addAction(self.action_quit)
 
