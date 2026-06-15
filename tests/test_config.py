@@ -20,6 +20,15 @@ def test_app_settings_save_and_load(tmp_path: Path) -> None:
     loaded_settings = AppSettings.load(config_file)
     assert loaded_settings.default_save_dir == "/custom/path"
 
+def test_app_settings_start_with_windows(tmp_path: Path) -> None:
+    """Test start_with_windows setting."""
+    config_file = tmp_path / "config.json"
+    settings = AppSettings(start_with_windows=True)
+    settings.save(config_file)
+    
+    loaded_settings = AppSettings.load(config_file)
+    assert loaded_settings.start_with_windows is True
+
 def test_app_settings_corrupted_file(tmp_path: Path) -> None:
     """Test that a corrupted JSON file falls back to defaults."""
     config_file = tmp_path / "config.json"
