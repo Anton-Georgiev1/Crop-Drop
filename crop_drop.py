@@ -5,11 +5,17 @@ from PyQt6.QtGui import QIcon
 
 from config import get_settings
 from tray_icon import AppTrayIcon
+from startup_manager import set_startup
 
 def main() -> None:
     """Main entry point for Crop Drop."""
     app = QApplication(sys.argv)
     
+    settings = get_settings()
+    
+    # Sync startup registry key with settings
+    set_startup(settings.start_with_windows)
+
     # Crucial for a system tray application: don't exit when the overlay is closed
     app.setQuitOnLastWindowClosed(False)
 
