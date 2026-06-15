@@ -15,6 +15,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from config import get_settings
 from screenshot_overlay import ScreenshotOverlay
+from startup_manager import set_startup
 
 __all__ = ["AppTrayIcon"]
 
@@ -60,6 +61,13 @@ class AppTrayIcon(QSystemTrayIcon):
         self.action_change_shortcut = QAction("Change Shortcut...", self)
         self.action_change_shortcut.triggered.connect(self.change_shortcut)
         self.menu.addAction(self.action_change_shortcut)
+
+        self.action_startup = QAction("Start with Windows", self)
+        self.action_startup.setCheckable(True)
+        settings = get_settings()
+        self.action_startup.setChecked(settings.start_with_windows)
+        self.action_startup.triggered.connect(self.toggle_startup)
+        self.menu.addAction(self.action_startup)
 
         self.menu.addSeparator()
 
@@ -136,4 +144,19 @@ class AppTrayIcon(QSystemTrayIcon):
                 QSystemTrayIcon.MessageIcon.Information,
                 3000,
             )
+
+    def toggle_startup(self, checked: bool) -> None:
+        """Toggles the start with windows setting."""
+        settings = get_settings()
+        settings.start_with_windows = checked
+        settings.save()
+        set_startup(checked)
+        
+        status = "enabled" if checked else "disabled"
+        self.showMessage(
+            "Startup Setting",
+            f"Start with Windows has been {status}.",
+            QSystemTrayIcon.MessageIcon.Information,
+            2000,
+        )
 
