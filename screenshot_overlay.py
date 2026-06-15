@@ -113,14 +113,14 @@ class ScreenshotOverlay(QWidget):
             "QPushButton:checked { background-color: #0078d7; }"
         )
 
-        self.btn_select = self._create_tool_button("Select", ToolMode.SELECTION, layout)
+        self.btn_select = self._create_tool_button("🖱️ Select", ToolMode.SELECTION, layout)
         self.btn_select.setChecked(True)
-        self.btn_pen = self._create_tool_button("Pen", ToolMode.PEN, layout)
-        self.btn_line = self._create_tool_button("Line", ToolMode.LINE, layout)
-        self.btn_arrow = self._create_tool_button("Arrow", ToolMode.ARROW, layout)
-        self.btn_rect = self._create_tool_button("Rect", ToolMode.RECTANGLE, layout)
-        self.btn_marker = self._create_tool_button("Marker", ToolMode.MARKER, layout)
-        self.btn_text = self._create_tool_button("Text", ToolMode.TEXT, layout)
+        self.btn_pen = self._create_tool_button("🖊️ Pen", ToolMode.PEN, layout)
+        self.btn_line = self._create_tool_button("📏 Line", ToolMode.LINE, layout)
+        self.btn_arrow = self._create_tool_button("↗️ Arrow", ToolMode.ARROW, layout)
+        self.btn_rect = self._create_tool_button("⬜ Rect", ToolMode.RECTANGLE, layout)
+        self.btn_marker = self._create_tool_button("🖍️ Marker", ToolMode.MARKER, layout)
+        self.btn_text = self._create_tool_button("🔤 Text", ToolMode.TEXT, layout)
         
         # Text size picker next to Text tool
         self.combo_size = QComboBox()
@@ -134,7 +134,7 @@ class ScreenshotOverlay(QWidget):
         )
         layout.addWidget(self.combo_size)
 
-        self.btn_move = self._create_tool_button("Move", ToolMode.MOVE, layout)
+        self.btn_move = self._create_tool_button("✥ Move", ToolMode.MOVE, layout)
 
         # Color picker
         self.btn_color = QPushButton()
@@ -143,15 +143,15 @@ class ScreenshotOverlay(QWidget):
         self.btn_color.clicked.connect(self._pick_color)
         layout.addWidget(self.btn_color)
 
-        copy_btn = QPushButton("Copy")
+        copy_btn = QPushButton("📋 Copy")
         copy_btn.clicked.connect(self._copy_screenshot)
         layout.addWidget(copy_btn)
 
-        save_btn = QPushButton("Save")
+        save_btn = QPushButton("💾 Save")
         save_btn.clicked.connect(self._save_screenshot)
         layout.addWidget(save_btn)
 
-        exit_btn = QPushButton("Exit")
+        exit_btn = QPushButton("🚪 Exit")
         exit_btn.clicked.connect(self._close_overlay)
         layout.addWidget(exit_btn)
 
